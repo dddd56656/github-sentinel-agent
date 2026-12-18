@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "github-sentinel-agent"
+version = "0.1.0"
+description = "Pure-Python automated open-source intelligence brief bot (GitHub REST + HN Firebase + SQLite incremental diff + pluggable LLM + SMTP/EML dry-run)."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "苏炜炜", email = "sww1248002362@163.com" }]
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["github", "hacker-news", "agent", "intelligence-brief", "sqlite", "llm", "smtp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: OS Independent",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+github-sentinel = "sentinel.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/dddd56656/github-sentinel-agent"
+Repository = "https://github.com/dddd56656/github-sentinel-agent"
+
+[tool.setuptools.packages.find]
+include = ["sentinel*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v"

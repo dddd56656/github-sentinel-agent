@@ -1,0 +1,119 @@
+name: Daily Open-Source Intelligence Brief
+
+# Scheduled daily at 01:00 UTC (09:00 Asia/Shanghai) + manual trigger.
+# Required / optional GitHub Repository Secrets (Settings -> Secrets and variables -> Actions):
+#   - GITHUB_TOKEN (automatically provided; or set SENTINEL_GITHUB_TOKEN PAT for higher/cross-repo access)
+#   - DEEPSEEK_API_KEY / OPENAI_API_KEY (optional; falls back to deterministic rule-based summarizer)
+#   - SMTP_HOST, SMTP_PORT, SMTP_USE_SSL, SMTP_USE_STARTTLS, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM, SMTP_TO
+#     (optional; only used when manual input `mail_mode=send` or you flip the default below)
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Data source mode"
+        required: true
+        default: "offline"
+        type: choice
+        options:
+          - offline
+          - live
+      mail_mode:
+        description: "Mail delivery mode (dry-run writes .eml artifact safely)"
+        required: true
+        default: "dry-run"
+        type: choice
+        options:
+          - dry-run
+          - send
+      lang:
+        description: "Report language"
+        required: true
+        default: "zh"
+        type: choice
+        options:
+          - zh
+          - en
+
+permissions:
+  contents: read
+
+jobs:
+  daily-brief:
+    runs-on: ubuntu-latest
+    env:
+      SENTINEL_STATE_KEY: sentinel-sqlite-state-${{ github.ref_name }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Restore SQLite incremental state cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data/sentinel_state.db
+          key: ${{ env.SENTINEL_STATE_KEY }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ env.SENTINEL_STATE_KEY }}-
+
+      - name: Run sentinel pipeline
+        env:
+          GITHUB_TOKEN: ${{ secrets.SENTINEL_GITHUB_TOKEN || github.token }}
+          SENTINEL_LLM_PROVIDER: auto
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL || 'https://api.openai.com/v1' }}
+          OPENAI_MODEL: ${{ secrets.OPENAI_MODEL || 'gpt-4o-mini' }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT || '465' }}
+          SMTP_USE_SSL: ${{ secrets.SMTP_USE_SSL || 'true' }}
+          SMTP_USE_STARTTLS: ${{ secrets.SMTP_USE_STARTTLS || 'false' }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_TO: ${{ secrets.SMTP_TO }}
+        run: |
+          SOURCE_FLAG="--live"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.mode }}" = "offline" ]; then
+            SOURCE_FLAG="--offline"
+          fi
+
+          MAIL_FLAG="--dry-run-mail"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.mail_mode }}" = "send" ]; then
+            MAIL_FLAG="--send-mail"
+          fi
+
+          LANG_VAL="${{ inputs.lang || 'zh' }}"
+          python -m sentinel.cli run \
+            --config config/subscriptions.example.json \
+            --db data/sentinel_state.db \
+            --output-dir output \
+            --lang "${LANG_VAL}" \
+            "${SOURCE_FLAG}" \
+            "${MAIL_FLAG}"
+
+          python -m sentinel.cli history --db data/sentinel_state.db --limit 10
+
+      - name: Save updated SQLite incremental state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/sentinel_state.db
+          key: ${{ env.SENTINEL_STATE_KEY }}-${{ github.run_id }}
+
+      - name: Upload generated briefs and .eml previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-daily-brief-${{ github.run_number }}
+          path: |
+            output/*.md
+            output/*.json
+            output/*.eml
+          retention-days: 30
